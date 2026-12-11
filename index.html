@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>v2ray edge panel</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--bg:#0d1117;--card:#161b22;--bd:#30363d;--fg:#e6edf3;--mut:#8b949e;--acc:#58a6ff;--ok:#3fb950;--warn:#d29922;--bad:#f85149}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 "Segoe UI",system-ui,sans-serif}
+.wrap{max-width:900px;margin:0 auto;padding:24px}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:0 0 12px;color:var(--acc)}
+.sub{color:var(--mut);font-size:12px;margin-bottom:18px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:16px;margin-bottom:16px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.badge{padding:2px 10px;border-radius:12px;font-size:12px;font-weight:600}
+.b-ok{background:#12331d;color:var(--ok)}.b-off{background:#2b2b2b;color:var(--mut)}.b-warn{background:#332a12;color:var(--warn)}
+button{background:var(--acc);border:0;color:#04121f;font-weight:600;padding:8px 14px;border-radius:6px;cursor:pointer;font-size:13px;display:inline-flex;align-items:center;gap:7px}
+button.gray{background:#21262d;color:var(--fg)}button.red{background:#b62324;color:#fff}
+button:disabled{opacity:.55;cursor:wait}
+.spin{width:12px;height:12px;border:2px solid rgba(0,0,0,.25);border-top-color:#04121f;border-radius:50%;animation:sp .7s linear infinite;display:inline-block}
+.gray .spin{border:2px solid #555;border-top-color:var(--fg)}
+.red .spin{border:2px solid #f99;border-top-color:#fff}
+@keyframes sp{to{transform:rotate(360deg)}}
+input,textarea{background:#0d1117;border:1px solid var(--bd);color:var(--fg);border-radius:6px;padding:8px;font:13px/1.4 ui-monospace,Consolas,monospace;width:100%}
+textarea{resize:vertical;min-height:52px}
+.kv{display:grid;grid-template-columns:150px 1fr;gap:4px 12px;font-size:13px}
+.kv .k{color:var(--mut)}
+.mono{font:12px ui-monospace,Consolas,monospace;word-break:break-all}
+a{color:var(--acc);text-decoration:none}
+.copy{padding:4px 10px;font-size:12px;background:#21262d;color:var(--fg)}
+.err{color:var(--bad);font-size:13px;min-height:18px;margin-top:8px}
+.hint{color:var(--mut);font-size:13px}
+.login{max-width:460px;margin:10vh auto}
+label{display:block;color:var(--mut);font-size:12px;margin:10px 0 4px}
+.qr{background:#fff;padding:8px;border-radius:8px;display:inline-block;margin-top:8px}
+.log{font:11px ui-monospace,Consolas,monospace;max-height:150px;overflow:auto;color:var(--mut)}
+.log div{padding:1px 0;border-bottom:1px dotted #21262d}
+.log .t-ok{color:var(--ok)}.log .t-err{color:var(--bad)}
+#toasts{position:fixed;top:16px;right:16px;z-index:9;display:flex;flex-direction:column;gap:8px}
+.toast{background:var(--card);border:1px solid var(--bd);border-left:4px solid var(--acc);border-radius:6px;padding:10px 14px;min-width:260px;max-width:380px;font-size:13px;box-shadow:0 4px 16px rgba(0,0,0,.5);animation:tin .2s ease-out}
+.toast.ok{border-left-color:var(--ok)}.toast.err{border-left-color:var(--bad)}
+@keyframes tin{from{transform:translateX(30px);opacity:0}}
+.refreshed{color:var(--mut);font-size:11px}
+</style>
+</head>
+<body>
+<div id="toasts"></div>
+
+<div id="gate" class="wrap"><div class="login"><div class="card">
+<h1>v2ray edge panel</h1><div class="sub">static panel - talks directly to api.github.com with your token. nothing else sees it.</div>
+<label>fine-grained GitHub token</label><input id="tok" type="password" autocomplete="off" placeholder="Codespaces write + Actions write + Contents read">
+<label>infrastructure repo (owner/name)</label><input id="repo" placeholder="auto-detected from token" value="">
+<div class="err" id="gerr"></div>
+<button style="width:100%;margin-top:12px" id="go"><span class="lbl">unlock panel</span></button>
+<div class="small" style="margin-top:14px">token stays in this browser (localStorage). agents: <a href="llms.txt">llms.txt</a></div>
+</div></div></div>
+
+<div id="app" class="wrap" style="display:none">
+<div class="row" style="justify-content:space-between">
+  <div><h1>v2ray edge panel</h1><div class="sub">repo: <span id="h-repo" class="mono"></span> - <span id="refreshed" class="refreshed"></span></div></div>
+  <div class="row"><a class="small" href="llms.txt">llms.txt</a><button class="gray" id="out">forget token</button></div>
+</div>
+
+<div class="card"><h2>status</h2>
+  <div class="kv">
+    <div class="k">codespace</div><div id="s-name" class="mono">...</div>
+    <div class="k">state</div><div id="s-state"><span class="badge b-off">loading</span></div>
+    <div class="k">endpoint</div><div id="s-end" class="mono">...</div>
+    <div class="k">last verify</div><div id="s-ver" class="mono">...</div>
+    <div class="k">egress IP</div><div id="s-eg" class="mono">...</div>
+    <div class="k">edge IPs</div><div id="s-ips" class="mono">...</div>
+  </div>
+  <div class="row" style="margin-top:12px">
+    <button id="b-start"><span class="lbl">resume (+re-flip)</span></button>
+    <button id="b-stop" class="red"><span class="lbl">stop</span></button>
+    <button id="b-verify" class="gray"><span class="lbl">re-verify (e2e)</span></button>
+    <button id="b-refresh" class="gray"><span class="lbl">refresh</span></button>
+  </div>
+  <div class="err" id="act-err"></div>
+</div>
+
+<div class="card"><h2>activity log</h2><div id="log" class="log"><div>ready</div></div></div>
+
+<div class="card"><h2>config - domain link <span class="small">(needs DNS resolving app.github.dev: Android Private DNS one.one.one.one / Windows DoH)</span></h2>
+  <textarea id="c-dom" readonly rows="3"></textarea>
+  <div class="row" style="margin-top:8px"><button class="copy" id="cp-dom">copy</button><button class="copy" id="qr-dom">show QR</button></div>
+  <div id="qr-dom-box" class="qr" style="display:none"></div>
+</div>
+
+<div class="card"><h2>config - IP links <span class="small">(no DNS needed; edge IPs rotate - hit rotate when broken)</span></h2>
+  <div id="c-ips" class="small">loading...</div>
+  <div class="row" style="margin-top:8px"><button id="b-rot" class="gray"><span class="lbl">rotate (re-resolve + re-verify candidates)</span></button></div>
+</div>
+
+<div class="card"><h2>agents (read-only)</h2>
+<div class="small">AI agents use their own <b>read-scoped</b> token (Codespaces read + Contents read) against api.github.com - GitHub itself blocks their writes. Guide: <a href="llms.txt">llms.txt</a> / <a href="AGENTS.md">AGENTS.md</a>.</div></div>
+</div>
+
+<script src="qr-lib.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const REPO_KEY = "v2p_repo", TOK_KEY = "v2p_tok";
+const gh = (path, init = {}) => fetch("https://api.github.com" + path, {
+  ...init,
+  headers: { Authorization: "Bearer " + localStorage.getItem(TOK_KEY), Accept: "application/vnd.github+json", "User-Agent": "v2ray-edge-panel", ...(init.headers || {}) }
+});
+async function ghj(path, init) { const r = await gh(path, init); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error("HTTP " + r.status + " " + (j.message || "")); return j; }
+function toast(msg, cls = "info", ms = 6000) {
+  const t = document.createElement("div");
+  t.className = "toast " + (cls === "ok" ? "ok" : cls === "err" ? "err" : "");
+  t.textContent = msg; $("toasts").appendChild(t);
+  setTimeout(() => t.remove(), ms);
+}
+function log(msg, cls = "") {
+  const d = document.createElement("div");
+  d.innerHTML = '<span>' + new Date().toLocaleTimeString() + '</span> <span class="' + cls + '">' + esc(msg) + "</span>";
+  $("log").prepend(d);
+}
+function busy(btn, on) {
+  if (!btn) return;
+  btn.disabled = on;
+  const l = btn.querySelector(".lbl");
+  if (l) l.dataset.orig = l.dataset.orig || l.textContent;
+  if (l) l.textContent = on ? "working..." : l.dataset.orig;
+  if (on && !btn.querySelector(".spin")) { const s = document.createElement("span"); s.className = "spin"; btn.prepend(s); }
+  if (!on) { const s = btn.querySelector(".spin"); if (s) s.remove(); }
+}
+const netHint = (e) => String(e.message).includes("fetch")
+  ? "network error: api.github.com unreachable from your browser (check VPN/proxy/DNS)" : e.message;
+
+let CSNAME = null, UUID = null, WSPATH = "/ws-f9d70e41", ENDURL = null, REFRESHED_AT = 0;
+
+async function boot() {
+  const tok = localStorage.getItem(TOK_KEY);
+  const repo = localStorage.getItem(REPO_KEY);
+  if (!tok) return; // stay on gate
+  $("tok").value = tok; $("repo").value = repo || "";
+  busy($("go"), true);
+  try {
+    const me = await ghj("/user");
+    $("repo").value = repo || (me.login + "/v2ray-edge");
+    await ghj("/repos/" + $("repo").value);
+  } catch (e) {
+    $("gerr").textContent = netHint(e) || "token rejected";
+    busy($("go"), false); return;
+  }
+  localStorage.setItem(TOK_KEY, tok);
+  localStorage.setItem(REPO_KEY, $("repo").value.trim());
+  $("gate").style.display = "none"; $("app").style.display = "block";
+  $("h-repo").textContent = $("repo").value;
+  toast("connected as " + (await ghj("/user")).login, "ok");
+  await loadAll();
+}
+$("go").onclick = async () => {
+  if (!$("tok").value.trim()) { $("gerr").textContent = "paste a token first"; return; }
+  busy($("go"), true);
+  try {
+    localStorage.setItem(TOK_KEY, $("tok").value.trim());
+    localStorage.removeItem(REPO_KEY);
+    $("app").style.display = "none"; $("gate").style.display = "block";
+    busy($("go"), false);
+    await boot();
+  } catch (e) { localStorage.removeItem(TOK_KEY); $("gerr").textContent = netHint(e); busy($("go"), false); }
+};
+$("out").onclick = () => { localStorage.removeItem(TOK_KEY); localStorage.removeItem(REPO_KEY); location.reload(); };
+
+async function resolveCS() {
+  const repo = localStorage.getItem(REPO_KEY);
+  const list = await ghj("/repos/" + repo + "/codespaces");
+  const cs = (list.codespaces || []).sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""))[0];
+  if (!cs) throw new Error("no codespace found on " + repo + " - run install.sh");
+  CSNAME = cs.name; return cs;
+}
+async function getUUID() {
+  if (UUID) return UUID;
+  const repo = localStorage.getItem(REPO_KEY);
+  const j = await ghj("/repos/" + repo + "/contents/xray/config.json");
+  const cfg = JSON.parse(atob(j.content.replace(/\s/g, "")));
+  UUID = cfg.inbounds[0].settings.clients[0].id;
+  const p = cfg.inbounds[0].streamSettings.wsSettings.path;
+  if (p) WSPATH = p;
+  return UUID;
+}
+async function dohIPs(url) {
+  const out = new Set();
+  for (let i = 0; i < 3; i++) {
+    try { const j = await (await fetch("https://1.1.1.1/dns-query?name=" + url + "&type=A", { headers: { accept: "application/dns-json" } })).json();
+      (j.Answer || []).filter(a => a.type === 1).forEach(a => out.add(a.data)); } catch {}
+  }
+  return [...out];
+}
+const linkFor = (uuid, path, url, addr) => `vless://${uuid}@${addr}:443?encryption=none&security=tls&sni=${url}&type=ws&host=${url}&path=${path}`;
+
+async function loadAll() {
+  try {
+    const cs = await resolveCS();
+    ENDURL = cs.name + "-8080.app.github.dev";
+    const uuid = await getUUID();
+    $("s-name").textContent = cs.name;
+    $("s-state").innerHTML = '<span class="badge ' + (cs.state === "Available" ? "b-ok" : cs.state === "Shutdown" ? "b-off" : "b-warn") + '">' + esc(cs.state) + "</span>";
+
+    let res = null;
+    try { res = JSON.parse(await gh("/repos/" + localStorage.getItem(REPO_KEY) + "/contents/result.json", { headers: { Accept: "application/vnd.github.raw" } }).then(r => r.text())); } catch {}
+    $("s-ver").textContent = res ? res.time + "  g204=" + res.google204 : "none yet";
+    $("s-eg").textContent = res ? (res.ipinfo.ip + "  " + res.ipinfo.city + ", " + res.ipinfo.country + "  " + res.ipinfo.org) : "-";
+
+    const ips = await dohIPs(ENDURL);
+    $("s-ips").textContent = ips.join(", ") || "-";
+    $("s-end").textContent = "https://" + ENDURL + " (path " + WSPATH + ")";
+
+    $("c-dom").value = linkFor(uuid, WSPATH, ENDURL, ENDURL);
+    const box = $("c-ips"); box.innerHTML = "";
+    ips.forEach((ip, i) => {
+      const link = linkFor(uuid, WSPATH, ENDURL, ip);
+      const d = document.createElement("div");
+      d.innerHTML = '<div class="small" style="margin-top:10px">IP ' + esc(ip) + '</div>' +
+        '<textarea readonly rows="3" id="ipl' + i + '">' + esc(link) + "</textarea>" +
+        '<div class="row" style="margin-top:6px"><button class="copy" id="cp' + i + '">copy</button><button class="copy" id="qr' + i + '">show QR</button></div>' +
+        '<div class="qr" id="qrb' + i + '" style="display:none"></div>';
+      box.appendChild(d);
+      $("cp" + i).onclick = () => { navigator.clipboard.writeText(link); $("cp" + i).textContent = "copied"; toast("link copied", "ok", 3000); };
+      $("qr" + i).onclick = () => {
+        const b = $("qrb" + i); b.style.display = b.style.display === "none" ? "block" : "none";
+        if (b.style.display === "block" && !b.dataset.done) { const q = qrcode(0, "M"); q.addData(link); q.make(); b.innerHTML = q.createSvgTag({ cellSize: 4, margin: 2 }); b.dataset.done = "1"; }
+      };
+    });
+    REFRESHED_AT = Date.now();
+    $("refreshed").textContent = "updated " + new Date().toLocaleTimeString();
+  } catch (e) {
+    $("act-err").textContent = netHint(e);
+    log("load failed: " + e.message, "t-err");
+  }
+}
+
+async function doAction(kind) {
+  const btn = { start: $("b-start"), stop: $("b-stop"), verify: $("b-verify") }[kind];
+  busy(btn, true);
+  $("act-err").textContent = "";
+  try {
+    const cs = await resolveCS();
+    if (kind === "start") {
+      log("resume requested for " + cs.name);
+      let m = "";
+      // NOTE: user-scoped route - the repo-scoped variant 404s on CORS preflight (GitHub quirk)
+      try { await gh("/user/codespaces/" + cs.name + "/start", { method: "POST" }); m = "codespace starting"; }
+      catch (e) { if (!String(e).includes("409")) throw e; m = "already running"; }
+      log(m, "t-ok");
+      await gh("/repos/" + localStorage.getItem(REPO_KEY) + "/actions/workflows/codespace-ops.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: "main", inputs: { codespace: cs.name } }) });
+      log("re-flip + verify dispatched", "t-ok");
+      toast(m + " - re-flip + verify dispatched (2-3 min)", "ok", 8000);
+      setTimeout(loadAll, 4000);
+    } else if (kind === "stop") {
+      if (!confirm("Stop the tunnel? Active connections (PC/phone) will drop.")) { busy(btn, false); return; }
+      log("stop requested for " + cs.name);
+      let m = "";
+      // user-scoped route (repo-scoped variant 404s on CORS preflight)
+      try { await gh("/user/codespaces/" + cs.name + "/stop", { method: "POST" }); m = "stopping"; }
+      catch (e) { if (!String(e).includes("409")) throw e; m = "already stopped"; }
+      log(m, "t-ok"); toast(m, "ok");
+      setTimeout(loadAll, 5000);
+    } else if (kind === "verify") {
+      log("e2e verification dispatched");
+      await gh("/repos/" + localStorage.getItem(REPO_KEY) + "/actions/workflows/codespace-ops.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: "main", inputs: { codespace: cs.name } }) });
+      toast("verification dispatched - result.json updates in ~60-90s", "ok", 8000);
+      setTimeout(loadAll, 15000);
+    }
+  } catch (e) {
+    $("act-err").textContent = netHint(e);
+    log(kind + " failed: " + netHint(e), "t-err");
+    toast(kind + " failed - see activity log", "err");
+  } finally { busy(btn, false); }
+}
+$("b-start").onclick = () => doAction("start");
+$("b-stop").onclick = () => doAction("stop");
+$("b-verify").onclick = () => doAction("verify");
+$("b-refresh").onclick = () => { busy($("b-refresh"), true); loadAll().then(() => busy($("b-refresh"), false)); };
+$("cp-dom").onclick = () => { navigator.clipboard.writeText($("c-dom").value); $("cp-dom").textContent = "copied"; toast("copied", "ok", 2500); };
+$("qr-dom").onclick = () => {
+  const b = $("qr-dom-box"); b.style.display = b.style.display === "none" ? "block" : "none";
+  if (b.style.display === "block" && !b.dataset.done) { const q = qrcode(0, "M"); q.addData($("c-dom").value); q.make(); b.innerHTML = q.createSvgTag({ cellSize: 4, margin: 2 }); b.dataset.done = "1"; }
+};
+$("b-rot").onclick = () => { busy($("b-rot"), true); loadAll().then(() => { busy($("b-rot"), false); toast("edge IPs re-resolved", "ok", 3000); }); };
+setInterval(() => { if (REFRESHED_AT) $("refreshed").textContent = "updated " + Math.round((Date.now() - REFRESHED_AT) / 1000) + "s ago"; }, 5000);
+setInterval(loadAll, 20000);
+boot();
+</script>
+</body>
+</html>
